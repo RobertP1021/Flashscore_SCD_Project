@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Flashscore - Test Notificari SSE</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 10px;
+        }
+        .subtitle {
+            color: #666;
+            margin-bottom: 30px;
+        }
+        .input-group {
+            margin-bottom: 20px;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+            color: #555;
+        }
+        input {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 14px;
+            box-sizing: border-box;
+        }
+        button {
+            background: #4CAF50;
+            color: white;
+            padding: 12px 30px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            margin-right: 10px;
+        }
+        button:hover {
+            background: #45a049;
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .disconnect-btn {
+            background: #f44336;
+        }
+        .disconnect-btn:hover {
+            background: #da190b;
+        }
+        .status {
+            padding: 15px;
+            border-radius: 4px;
+            margin: 20px 0;
+            font-weight: bold;
+        }
+        .status.connected {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        .status.disconnected {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+        .notifications {
+            margin-top: 30px;
+        }
+        .notification {
+            background: #fff3cd;
+            border-left: 4px solid #ffc107;
+            padding: 15px;
+            margin-bottom: 10px;
+            border-radius: 4px;
+            animation: slideIn 0.3s ease-out;
+        }
+        .notification.goal {
+            background: #d4edda;
+            border-left-color: #28a745;
+        }
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateX(-20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateX(0);
+            }
+        }
+        .notification-header {
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+        .notification-time {
+            font-size: 12px;
+            color: #666;
+            margin-top: 5px;
+        }
+        .clear-btn {
+            background: #ff9800;
+            font-size: 14px;
+            padding: 8px 20px;
+        }
+        .clear-btn:hover {
+            background: #e68900;
+        }
+        code {
+            background: #f4f4f4;
+            padding: 2px 6px;
+            border-radius: 3px;
+            font-family: 'Courier New', monospace;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Flashscore - Test Notificari Live</h1>
+        <p class="subtitle">Conecteaza-te la Server-Sent Events pentru a primi notificari in timp real</p>
+
+        <div class="input-group">
+            <label for="userId">User ID (keycloak_id din JWT token - campul "sub"):</label>
+            <input type="text" id="userId" placeholder="ex: a1b2c3d4-e5f6-7890-abcd-ef1234567890">
+        </div>
+
+        <div>
+            <button id="connectBtn" onclick="connect()">Conecteaza la SSE</button>
+            <button id="disconnectBtn" onclick="disconnect()" disabled class="disconnect-btn">Deconecteaza</button>
+            <button onclick="clearNotifications()" class="clear-btn">Sterge notificari</button>
+        </div>
+
+        <div id="status" class="status disconnected">
+            Deconectat - Introdu User ID si apasa "Conecteaza"
+        </div>
+
+        <div class="notifications">
+            <h2>Notificari primite:</h2>
+            <div id="notificationsList">
+                <p style="color: #999; font-style: italic;">Nicio notificare inca...</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let eventSource = null;
+
+        function connect() {
+            const userId = document.getElementById('userId').value.trim();
+
+            if (!userId) {
+                alert('Te rog introdu User ID!');
+                return;
+            }
+
+            if (eventSource) {
+                eventSource.close();
+            }
+
+            const url = `http://localhost:8005/notifications/stream/?user_id=${userId}`;
+            console.log('Conectare la:', url);
+
+            eventSource = new EventSource(url);
+
+            eventSource.addEventListener('connected', function(event) {
+                console.log('Connected:', event.data);
+                updateStatus('connected', `Conectat! User ID: ${userId}`);
+                document.getElementById('connectBtn').disabled = true;
+                document.getElementById('disconnectBtn').disabled = false;
+            });
+
+            eventSource.addEventListener('notification', function(event) {
+                console.log('Notification:', event.data);
+                const data = JSON.parse(event.data);
+                addNotification(data);
+            });
+
+            eventSource.onerror = function(event) {
+                console.error('SSE Error:', event);
+                updateStatus('disconnected', 'Eroare conexiune - Verifica daca serviciul ruleaza');
+                document.getElementById('connectBtn').disabled = false;
+                document.getElementById('disconnectBtn').disabled = true;
+            };
+        }
+
+        function disconnect() {
+            if (eventSource) {
+                eventSource.close();
+                eventSource = null;
+                updateStatus('disconnected', 'Deconectat manual');
+                document.getElementById('connectBtn').disabled = false;
+                document.getElementById('disconnectBtn').disabled = true;
+            }
+        }
+
+        function updateStatus(state, message) {
+            const statusDiv = document.getElementById('status');
+            statusDiv.className = `status ${state}`;
+            statusDiv.textContent = message;
+        }
+
+        function addNotification(data) {
+            const list = document.getElementById('notificationsList');
+
+            if (list.querySelector('p')) {
+                list.innerHTML = '';
+            }
+
+            const notifDiv = document.createElement('div');
+            notifDiv.className = 'notification goal';
+
+            const now = new Date().toLocaleTimeString('ro-RO');
+
+            notifDiv.innerHTML = `
+                <div class="notification-header">${data.message}</div>
+                <div>Meci ID: <code>${data.match_id}</code> | Echipe: <strong>${data.home_team} vs ${data.away_team}</strong></div>
+                <div class="notification-time">Primit la ${now}</div>
+            `;
+
+            list.insertBefore(notifDiv, list.firstChild);
+
+            if (Notification.permission === 'granted') {
+                new Notification('GOL!', {
+                    body: data.message,
+                    icon: ''
+                });
+            }
+        }
+
+        function clearNotifications() {
+            const list = document.getElementById('notificationsList');
+            list.innerHTML = '<p style="color: #999; font-style: italic;">Nicio notificare inca...</p>';
+        }
+
+        if (Notification.permission === 'default') {
+            Notification.requestPermission();
+        }
+
+        window.addEventListener('beforeunload', function() {
+            if (eventSource) {
+                eventSource.close();
+            }
+        });
+    </script>
+</body>
+</html>

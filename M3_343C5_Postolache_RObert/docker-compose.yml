@@ -1,0 +1,174 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database (partajat de ambele servicii)
+  postgres:
+    image: postgres:15
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: admin123
+    ports:
+      - "5432:5432"
+    networks:
+      - backend
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./scripts/init-databases.sh:/docker-entrypoint-initdb.d/init-databases.sh
+
+  # Keycloak (partajat de ambele servicii)
+  keycloak:
+    image: quay.io/keycloak/keycloak:latest
+    environment:
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: admin
+    command: start-dev
+    ports:
+      - "8080:8080"
+    networks:
+      - backend
+    volumes:
+      - keycloak_data:/opt/keycloak/data
+
+  # RabbitMQ Message Broker (pentru comunicare asincrona)
+  rabbitmq:
+    image: rabbitmq:3-management
+    environment:
+      RABBITMQ_DEFAULT_USER: admin
+      RABBITMQ_DEFAULT_PASS: admin123
+    ports:
+      - "5672:5672"    # AMQP port pentru aplicatii
+      - "15672:15672"  # Management UI pentru Postman/browser
+    networks:
+      - backend
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+
+  # Redis Cache (pentru caching distribuit)
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes --requirepass admin123
+    ports:
+      - "6379:6379"   # Redis port pentru aplicatii
+    networks:
+      - backend
+    volumes:
+      - redis_data:/data
+
+  # User Service (port 8001)
+  user-service:
+    image: flashscore-user-service
+    environment:
+      DB_HOST: postgres
+      DB_NAME: user_db
+      DB_USER: admin
+      DB_PASSWORD: admin123
+      KEYCLOAK_SERVER_URL: http://keycloak:8080
+      KEYCLOAK_REALM: flashscore-realm
+      KEYCLOAK_CLIENT_ID: flashscore-client
+      KEYCLOAK_CLIENT_SECRET: DpTfkSP9QpzGAH9yJnS1zRpHhPrhakmP
+    ports:
+      - "8001:8000"
+    depends_on:
+      - postgres
+      - keycloak
+    networks:
+      - backend
+
+  # Ingestion Service (port 8002) - replicat
+  ingestion-service:
+    image: flashscore-ingestion-service
+    environment:
+      DB_HOST: postgres
+      DB_NAME: ingestion_db
+      DB_USER: admin
+      DB_PASSWORD: admin123
+      KEYCLOAK_SERVER_URL: http://keycloak:8080
+      KEYCLOAK_REALM: flashscore-realm
+      KEYCLOAK_CLIENT_ID: flashscore-client
+      KEYCLOAK_CLIENT_SECRET: DpTfkSP9QpzGAH9yJnS1zRpHhPrhakmP
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: admin
+      RABBITMQ_PASS: admin123
+      REDIS_HOST: redis
+      REDIS_PASS: admin123
+    ports:
+      - "8002:8000"
+    depends_on:
+      - postgres
+      - keycloak
+    networks:
+      - backend
+    deploy:
+      replicas: 2
+
+  # Analysis Service (port 8003)
+  analysis-service:
+    image: flashscore-analysis-service
+    environment:
+      DB_HOST: postgres
+      DB_NAME: analysis_db
+      DB_USER: admin
+      DB_PASSWORD: admin123
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: admin
+      RABBITMQ_PASS: admin123
+      REDIS_HOST: redis
+      REDIS_PASS: admin123
+    ports:
+      - "8003:8000"
+    depends_on:
+      - postgres
+      - rabbitmq
+      - redis
+    networks:
+      - backend
+
+  # Comment Service (port 8004)
+  comment-service:
+    image: flashscore-comment-service
+    environment:
+      DB_HOST: postgres
+      DB_NAME: comment_db
+      DB_USER: admin
+      DB_PASSWORD: admin123
+      REDIS_HOST: redis
+      REDIS_PASS: admin123
+    ports:
+      - "8004:8000"
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      - backend
+
+  # Notification Service (port 8005)
+  notification-service:
+    image: flashscore-notification-service
+    environment:
+      DB_HOST: postgres
+      DB_NAME: user_db
+      DB_USER: admin
+      DB_PASSWORD: admin123
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: admin
+      RABBITMQ_PASS: admin123
+      REDIS_HOST: redis
+      REDIS_PASS: admin123
+    ports:
+      - "8005:8000"
+    depends_on:
+      - postgres
+      - rabbitmq
+      - redis
+    networks:
+      - backend
+
+networks:
+  backend:
+    driver: overlay
+
+volumes:
+  postgres_data:
+  keycloak_data:
+  rabbitmq_data:
+  redis_data:
